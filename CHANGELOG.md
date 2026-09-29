@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* [Refactor] Reimplement OpenStack client functionality to rely solely on `openstacksdk`.
+
 ## Version 9.6.0 (2026-12-10)
 
 * [Chore] Update dependencies to match upstream changes and address known security vulnerabilities.

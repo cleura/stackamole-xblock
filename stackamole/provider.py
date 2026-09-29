@@ -8,9 +8,7 @@ from cryptography.hazmat.primitives import serialization, asymmetric
 
 from io import StringIO
 
-from heatclient.exc import HTTPException, HTTPNotFound
-from keystoneauth1.exceptions.http import HttpError
-from novaclient.exceptions import ClientException, NotFound
+from openstack.exceptions import ResourceNotFound, SDKException
 
 from .common import (
     b,
@@ -24,7 +22,7 @@ from .common import (
     SUSPEND_COMPLETE,
     SUSPEND_IN_PROGRESS
 )
-from .openstack import HeatWrapper, NovaWrapper
+from .openstack import OpenStackCloud
 
 
 class ProviderException(Exception):
@@ -194,20 +192,11 @@ class OpenstackProvider(Provider):
         "os_project_domain_name": "",
         "os_region_name": ""
     }
-    heat_c = None
-    nova_c = None
 
     def __init__(self, provider, config, sleep):
         super(OpenstackProvider, self).__init__(provider, config, sleep)
 
-        self.heat_c = self._get_heat_client()
-        self.nova_c = self._get_nova_client()
-
-    def _get_heat_client(self):
-        return HeatWrapper(**self.credentials).get_client()
-
-    def _get_nova_client(self):
-        return NovaWrapper(**self.credentials).get_client()
+        self.cloud = OpenStackCloud(**self.credentials).get_connection()
 
     def _get_stack_outputs(self, heat_stack):
         outputs = {}
@@ -221,10 +210,10 @@ class OpenstackProvider(Provider):
     def get_stacks(self):
         stacks = []
         try:
-            heat_stacks = self.heat_c.stacks.list()
-        except HTTPNotFound:
+            heat_stacks = self.cloud.orchestration.list_stacks()
+        except ResourceNotFound:
             return stacks
-        except (HTTPException, HttpError) as e:
+        except SDKException as e:
             raise ProviderException(e)
 
         if heat_stacks:
@@ -241,11 +230,11 @@ class OpenstackProvider(Provider):
         try:
             self.logger.debug('Fetching information on '
                               'OpenStack Heat stack [%s]' % name)
-            heat_stack = self.heat_c.stacks.get(stack_id=name)
-        except HTTPNotFound:
+            heat_stack = self.cloud.orchestration.get_stack(stack_id=name)
+        except ResourceNotFound:
             status = DELETE_COMPLETE
             outputs = {}
-        except (HTTPException, HttpError) as e:
+        except SDKException as e:
             raise ProviderException(e)
         else:
             status = heat_stack.stack_status
@@ -262,34 +251,35 @@ class OpenstackProvider(Provider):
         if key_type:
             keypair = self.generate_key_pair(key_type=key_type)
             try:
-                self.nova_c.keypairs.create(
+                self.cloud.compute.create_keypair(
                     name=name,
                     public_key=keypair["public_key"],
                     key_type='ssh'
                 )
                 self.logger.info("Created a key with type [%s]" % key_type)
-            except ClientException as e:
+            except SDKException as e:
                 raise ProviderException(e)
 
         try:
             self.logger.info('Creating OpenStack Heat stack [%s]' % name)
-            res = self.heat_c.stacks.create(
+            stack = self.cloud.orchestration.create_stack(
                 stack_name=name,
                 template=self.template,
                 environment=self.environment,
                 parameters={'run': run}
             )
-        except (HTTPException, HttpError) as e:
+        except SDKException as e:
             raise ProviderException(e)
 
-        stack_id = res['stack']['id']
+        stack_id = stack.id
 
         # Sleep to avoid throttling.
         self.sleep()
 
         try:
-            heat_stack = self.heat_c.stacks.get(stack_id=stack_id)
-        except (HTTPException, HttpError) as e:
+            heat_stack = self.cloud.orchestration.get_stack(
+                stack_id=stack_id)
+        except SDKException as e:
             raise ProviderException(e)
 
         status = heat_stack.stack_status
@@ -299,11 +289,12 @@ class OpenstackProvider(Provider):
             self.sleep()
 
             try:
-                heat_stack = self.heat_c.stacks.get(stack_id=heat_stack.id)
-            except HTTPNotFound:
+                heat_stack = self.cloud.orchestration.get_stack(
+                    stack_id=heat_stack.id)
+            except ResourceNotFound:
                 raise ProviderException("OpenStack Heat stack "
                                         "disappeared during creation.")
-            except (HTTPException, HttpError) as e:
+            except SDKException as e:
                 raise ProviderException(e)
 
             status = heat_stack.stack_status
@@ -321,8 +312,8 @@ class OpenstackProvider(Provider):
     def resume_stack(self, name):
         try:
             self.logger.info('Resuming OpenStack Heat stack [%s]' % name)
-            self.heat_c.actions.resume(stack_id=name)
-        except (HTTPException, HttpError) as e:
+            self.cloud.orchestration.resume_stack(stack_id=name)
+        except SDKException as e:
             raise ProviderException(e)
 
         status = RESUME_IN_PROGRESS
@@ -333,12 +324,12 @@ class OpenstackProvider(Provider):
             self.sleep()
 
             try:
-                heat_stack = self.heat_c.stacks.get(
+                heat_stack = self.cloud.orchestration.get_stack(
                     stack_id=name)
-            except HTTPNotFound:
+            except ResourceNotFound:
                 raise ProviderException("OpenStack Heat stack "
                                         "disappeared during resume.")
-            except (HTTPException, HttpError) as e:
+            except SDKException as e:
                 raise ProviderException(e)
             else:
                 status = heat_stack.stack_status
@@ -356,8 +347,9 @@ class OpenstackProvider(Provider):
                 try:
                     self.logger.info("Rebooting OpenStack Nova "
                                      "instance %s" % server)
-                    self.nova_c.servers.reboot(server, 'HARD')
-                except ClientException as e:
+                    self.cloud.compute.reboot_server(server,
+                                                     reboot_type='HARD')
+                except SDKException as e:
                     raise ProviderException(e)
 
         return {"status": status,
@@ -366,8 +358,8 @@ class OpenstackProvider(Provider):
     def suspend_stack(self, name, wait=True):
         try:
             self.logger.info("Suspending OpenStack Heat stack [%s]" % name)
-            self.heat_c.actions.suspend(stack_id=name)
-        except (HTTPException, HttpError) as e:
+            self.cloud.orchestration.suspend_stack(stack_id=name)
+        except SDKException as e:
             raise ProviderException(e)
 
         status = SUSPEND_IN_PROGRESS
@@ -380,11 +372,11 @@ class OpenstackProvider(Provider):
                 self.sleep()
 
                 try:
-                    heat_stack = self.heat_c.stacks.get(
+                    heat_stack = self.cloud.orchestration.get_stack(
                         stack_id=name)
-                except HTTPNotFound:
+                except ResourceNotFound:
                     status = DELETE_COMPLETE
-                except (HTTPException, HttpError) as e:
+                except SDKException as e:
                     raise ProviderException(e)
                 else:
                     status = heat_stack.stack_status
@@ -398,15 +390,17 @@ class OpenstackProvider(Provider):
     def delete_stack(self, name, wait=True):
         try:
             self.logger.info("Deleting Nova Keypair [%s]" % name)
-            self.nova_c.keypairs.delete(name)
-        except NotFound:
+            self.cloud.compute.delete_keypair(name=name)
+        except ResourceNotFound:
             self.logger.info(
                 "Keypair not found for deletion for stack [%s]" % name)
+        except SDKException as e:
+            raise ProviderException(e)
 
         try:
             self.logger.info("Deleting OpenStack Heat stack [%s]" % name)
-            self.heat_c.stacks.delete(stack_id=name)
-        except (HTTPException, HttpError) as e:
+            self.cloud.orchestration.delete_stack(stack_id=name)
+        except SDKException as e:
             raise ProviderException(e)
 
         status = DELETE_IN_PROGRESS
@@ -418,11 +412,11 @@ class OpenstackProvider(Provider):
                 self.sleep()
 
                 try:
-                    heat_stack = self.heat_c.stacks.get(
+                    heat_stack = self.cloud.orchestration.get_stack(
                         stack_id=name)
-                except HTTPNotFound:
+                except ResourceNotFound:
                     status = DELETE_COMPLETE
-                except (HTTPException, HttpError) as e:
+                except SDKException as e:
                     raise ProviderException(e)
                 else:
                     status = heat_stack.stack_status
