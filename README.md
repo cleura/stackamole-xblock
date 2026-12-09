@@ -5,8 +5,8 @@
 | Name                                                                                   |    Stmts |     Miss |      Cover |   Missing |
 |--------------------------------------------------------------------------------------- | -------: | -------: | ---------: | --------: |
 | stackamole/\_\_init\_\_.py                                                             |        2 |        0 |    100.00% |           |
-| stackamole/admin.py                                                                    |       52 |        1 |     98.08% |        51 |
-| stackamole/common.py                                                                   |      132 |        3 |     97.73% |224, 233, 263 |
+| stackamole/admin.py                                                                    |       54 |        0 |    100.00% |           |
+| stackamole/common.py                                                                   |      136 |        0 |    100.00% |           |
 | stackamole/jobs.py                                                                     |       77 |        0 |    100.00% |           |
 | stackamole/management/\_\_init\_\_.py                                                  |        0 |        0 |    100.00% |           |
 | stackamole/management/commands/\_\_init\_\_.py                                         |        0 |        0 |    100.00% |           |
@@ -28,10 +28,10 @@
 | stackamole/migrations/\_\_init\_\_.py                                                  |        0 |        0 |    100.00% |           |
 | stackamole/models.py                                                                   |       62 |        0 |    100.00% |           |
 | stackamole/openstack.py                                                                |       42 |        0 |    100.00% |           |
-| stackamole/provider.py                                                                 |      251 |       19 |     92.43% |77-79, 87, 94-103, 107-108, 114-115, 149, 156-157, 292-293 |
-| stackamole/stackamole.py                                                               |      531 |       47 |     91.15% |267-275, 351, 378, 406-422, 538, 602-606, 813, 821, 872-875, 883, 966, 1020-1030, 1074, 1077-1085, 1088, 1136, 1186, 1215, 1231, 1243 |
-| stackamole/tasks.py                                                                    |      464 |        8 |     98.28% |287, 503, 587, 590, 899-900, 921-922 |
-| **TOTAL**                                                                              | **1739** |   **93** | **94.65%** |           |
+| stackamole/provider.py                                                                 |      251 |        0 |    100.00% |           |
+| stackamole/stackamole.py                                                               |      517 |       14 |     97.29% |542, 606-610, 817, 825, 970, 1024-1034, 1140 |
+| stackamole/tasks.py                                                                    |      464 |        4 |     99.14% |287, 503, 587, 590 |
+| **TOTAL**                                                                              | **1731** |   **33** | **98.09%** |           |
 
 
 ## Setup coverage badge
