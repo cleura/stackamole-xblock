@@ -1,3 +1,8 @@
+Unreleased
+-------------------------
+
+* [Chore] Update dependencies to match upstream changes and address known security vulnerabilities.
+
 Version 9.5.1 (2026-11-02)
 -------------------------
 

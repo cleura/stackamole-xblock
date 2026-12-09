@@ -9,7 +9,7 @@ oslo.config<=9.7.1
 oslo.serialization<=5.5
 oslo.utils<=7.4
 oslo.i18n<6.6
-paramiko>=4.0,<4.1
+paramiko>=5.1,<5.2
 pymongo<=4.4.0 # keep in sync with edx-platform
 python-heatclient<=4.0
 python-keystoneclient<=5.5
@@ -17,9 +17,9 @@ python-novaclient<=18.7
 tenacity<=9.0
 
 # for stackamole_guacamole_client
-django<=5.2.13
+django<=5.2.20
 channels>=4.3,<4.4
-daphne<=4.0.0
+daphne<=4.3.0
 mysqlclient<=2.2.8  # keep in sync with edx-platform
 jsonfield>=3.2.0,<4   # keep in sync with edx-platform
 pyguacamole>=0.11

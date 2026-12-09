@@ -1,14 +1,13 @@
 -r base.txt
 
 # These package versions must be kept in sync with edx-platform as much as possible.
-xblock-sdk<0.9.0;python_version<"3.9"
-xblock-sdk;python_version>="3.9"
-six==1.16.0
-lazy<=1.5
-openedx-django-pyfs>=3.8.0
-sqlparse>=0.4.1,<0.5
-web-fragments<=2.0.0
-edx-opaque-keys<=3.0.0
+xblock-sdk
+six==1.17.0
+lazy<=1.6
+openedx-django-pyfs>=4.0.0,<5
+sqlparse>=0.6.1,<0.7
+web-fragments<=4.0.0,<5
+edx-opaque-keys<=4.0.0,<5
 
 # dependencies of supported nested XBlocks
 path.py>=12.4
