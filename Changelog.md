@@ -2,6 +2,7 @@ Unreleased
 -------------------------
 
 * [Chore] Update dependencies to match upstream changes and address known security vulnerabilities.
+* [Testing] Expand the test suite for improved coverage.
 
 Version 9.5.1 (2026-11-02)
 -------------------------
