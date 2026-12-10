@@ -2,74 +2,32 @@ import ddt
 
 from unittest import TestCase
 from unittest.mock import Mock, patch, call
-from heatclient import exc as heat_exc
-from keystoneauth1.exceptions import http as keystone_exc
-from novaclient import exceptions as nova_exc
+try:
+    from openstack.exceptions import OpenStackException
+except ImportError:
+    # openstacksdk >= 4.19 renamed OpenStackException to SDKException
+    from openstack.exceptions import SDKException as OpenStackException
+
+try:
+    from openstack.exceptions import ResourceNotFound
+except ImportError:
+    # openstacksdk < 4.19 didn't have ResourceNotFound, use HTTPException
+    from openstack.exceptions import HTTPException as ResourceNotFound
 
 from stackamole.provider import (Provider, OpenstackProvider,
                                  ProviderException)
 
 
-HEAT_EXCEPTIONS = [
-    heat_exc.HTTPBadRequest,
-    heat_exc.HTTPUnauthorized,
-    heat_exc.HTTPForbidden,
-    heat_exc.HTTPMethodNotAllowed,
-    heat_exc.HTTPConflict,
-    heat_exc.HTTPOverLimit,
-    heat_exc.HTTPUnsupported,
-    heat_exc.HTTPInternalServerError,
-    heat_exc.HTTPNotImplemented,
-    heat_exc.HTTPBadGateway,
-    heat_exc.HTTPServiceUnavailable,
-    keystone_exc.BadRequest,
-    keystone_exc.Unauthorized,
-    keystone_exc.PaymentRequired,
-    keystone_exc.Forbidden,
-    keystone_exc.NotFound,
-    keystone_exc.MethodNotAllowed,
-    keystone_exc.NotAcceptable,
-    keystone_exc.ProxyAuthenticationRequired,
-    keystone_exc.RequestTimeout,
-    keystone_exc.Conflict,
-    keystone_exc.Gone,
-    keystone_exc.LengthRequired,
-    keystone_exc.PreconditionFailed,
-    keystone_exc.RequestEntityTooLarge,
-    keystone_exc.RequestUriTooLong,
-    keystone_exc.UnsupportedMediaType,
-    keystone_exc.RequestedRangeNotSatisfiable,
-    keystone_exc.ExpectationFailed,
-    keystone_exc.UnprocessableEntity,
-    keystone_exc.InternalServerError,
-    keystone_exc.HttpNotImplemented,
-    keystone_exc.BadGateway,
-    keystone_exc.ServiceUnavailable,
-    keystone_exc.GatewayTimeout,
-    keystone_exc.HttpVersionNotSupported
-]
-
-NOVA_EXCEPTIONS = [
-    nova_exc.BadRequest,
-    nova_exc.Unauthorized,
-    nova_exc.Forbidden,
-    nova_exc.NotFound,
-    nova_exc.MethodNotAllowed,
-    nova_exc.NotAcceptable,
-    nova_exc.Conflict,
-    nova_exc.OverLimit,
-    nova_exc.RateLimit,
-    nova_exc.HTTPNotImplemented
+OPENSTACK_EXCEPTIONS = [
+    OpenStackException,
 ]
 
 
 @ddt.ddt
 class TestOpenstackProvider(TestCase):
-    def get_heat_client_mock(self):
-        return self.mocks["HeatWrapper"].return_value.get_client.return_value
-
-    def get_nova_client_mock(self):
-        return self.mocks["NovaWrapper"].return_value.get_client.return_value
+    def get_cloud_mock(self):
+        return (self.mocks["OpenStackCloud"]
+                .return_value.get_connection.return_value)
 
     def setUp(self):
         self.stack_name = "bogus_stack_name"
@@ -86,7 +44,7 @@ class TestOpenstackProvider(TestCase):
         self.student_id = "bogus_student_id"
         self.provider_name = "bogus_provider"
 
-        # Create a set of mock stacks to be returned by the heat client mock.
+        # Create a set of mock stacks to be returned by the cloud mock.
         self.stacks = {}
         self.stack_states = (
             "CREATE_IN_PROGRESS",
@@ -146,8 +104,7 @@ class TestOpenstackProvider(TestCase):
 
         # Patchers
         patchers = {
-            "HeatWrapper": patch("stackamole.provider.HeatWrapper"),
-            "NovaWrapper": patch("stackamole.provider.NovaWrapper"),
+            "OpenStackCloud": patch("stackamole.provider.OpenStackCloud"),
             "settings": patch.dict("stackamole.common.DEFAULT_SETTINGS",
                                    self.settings),
         }
@@ -162,8 +119,7 @@ class TestOpenstackProvider(TestCase):
 
         # Assert
         self.assertIsInstance(provider, OpenstackProvider)
-        self.assertNotEqual(provider.heat_c, None)
-        self.assertNotEqual(provider.nova_c, None)
+        self.assertNotEqual(provider.cloud, None)
 
     def test_init_missing_configuration(self):
         self.settings["providers"].pop(self.provider_name)
@@ -198,8 +154,7 @@ class TestOpenstackProvider(TestCase):
 
         # Assert
         self.assertIsInstance(provider, OpenstackProvider)
-        self.assertNotEqual(provider.heat_c, None)
-        self.assertNotEqual(provider.nova_c, None)
+        self.assertNotEqual(provider.cloud, None)
 
     def test_not_supported_provider_type(self):
         self.settings["providers"][self.provider_name]["type"] = "gcloud"
@@ -209,12 +164,12 @@ class TestOpenstackProvider(TestCase):
 
     def test_list_existing_stacks(self):
         # Setup
-        heat = self.get_heat_client_mock()
+        cloud = self.get_cloud_mock()
         mock_stacks = [
             self.stacks["CREATE_COMPLETE"],
             self.stacks["RESUME_COMPLETE"]
         ]
-        heat.stacks.list.return_value = mock_stacks
+        cloud.orchestration.list_stacks.return_value = mock_stacks
 
         # Run
         provider = Provider.init(self.provider_name)
@@ -230,8 +185,8 @@ class TestOpenstackProvider(TestCase):
 
     def test_list_existing_stacks_empty(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.list.return_value = []
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.list_stacks.return_value = []
 
         # Run
         provider = Provider.init(self.provider_name)
@@ -243,8 +198,8 @@ class TestOpenstackProvider(TestCase):
 
     def test_list_existing_stacks_not_found(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.list.side_effect = heat_exc.HTTPNotFound
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.list_stacks.side_effect = ResourceNotFound
 
         # Run
         provider = Provider.init(self.provider_name)
@@ -254,11 +209,11 @@ class TestOpenstackProvider(TestCase):
         self.assertIsInstance(stacks, list)
         self.assertEqual(len(stacks), 0)
 
-    @ddt.data(*HEAT_EXCEPTIONS)
-    def test_list_existing_stacks_exception(self, heat_exception):
+    @ddt.data(*OPENSTACK_EXCEPTIONS)
+    def test_list_existing_stacks_exception(self, exception):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.list.side_effect = heat_exception
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.list_stacks.side_effect = exception
 
         # Run
         provider = Provider.init(self.provider_name)
@@ -269,9 +224,9 @@ class TestOpenstackProvider(TestCase):
         # Setup
         status = "DELETE_COMPLETE"
         mock_stack = self.stacks[status]
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
-            heat_exc.HTTPNotFound
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
+            ResourceNotFound
         ]
 
         # Run
@@ -288,8 +243,8 @@ class TestOpenstackProvider(TestCase):
         # Setup
         status = "CREATE_COMPLETE"
         mock_stack = self.stacks[status]
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [mock_stack]
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [mock_stack]
 
         # Run
         provider = Provider.init(self.provider_name)
@@ -307,12 +262,12 @@ class TestOpenstackProvider(TestCase):
         }
         self.assertEqual(stack["outputs"], expected_outputs)
 
-    @ddt.data(*HEAT_EXCEPTIONS)
-    def test_heat_exception_on_get(self, heat_exception):
+    @ddt.data(*OPENSTACK_EXCEPTIONS)
+    def test_heat_exception_on_get(self, exception):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
-            heat_exception
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
+            exception
         ]
         status = "CREATE_COMPLETE"
         mock_stack = self.stacks[status]
@@ -330,17 +285,23 @@ class TestOpenstackProvider(TestCase):
 
     @ddt.data('rsa', 'ed25519')
     def test_create_stack_generate_keys(self, key_type):
-        heat = self.get_heat_client_mock()
-        nova = self.get_nova_client_mock()
+        cloud = self.get_cloud_mock()
 
-        heat.stacks.create.side_effect = [
-            {"stack": {"id": self.stack_name}}
+        mock_stack = Mock()
+        mock_stack.id = self.stack_name
+        mock_stack.stack_status = "CREATE_COMPLETE"
+        mock_stack.outputs = [
+            {"output_key": "public_ip",
+             "output_value": self.stack_ip},
+            {"output_key": "private_key",
+             "output_value": self.stack_key},
+            {"output_key": "password",
+             "output_value": self.stack_password},
+            {"output_key": "reboot_on_resume",
+             "output_value": None},
         ]
-        heat.stacks.get.side_effect = [
-            self.stacks["CREATE_IN_PROGRESS"],
-            self.stacks["CREATE_IN_PROGRESS"],
-            self.stacks["CREATE_COMPLETE"]
-        ]
+        cloud.orchestration.create_stack.return_value = mock_stack
+        cloud.orchestration.get_stack.return_value = mock_stack
 
         provider = Provider.init(self.provider_name)
         keypair = provider.generate_key_pair(key_type=key_type)
@@ -360,12 +321,12 @@ class TestOpenstackProvider(TestCase):
             self.assertEqual(keypair['private_key'], stack['private_key'])
             self.assertEqual("CREATE_COMPLETE", stack["status"])
 
-            nova.keypairs.create.assert_called_with(
+            cloud.compute.create_keypair.assert_called_with(
                 name=self.stack_name,
                 public_key=keypair["public_key"],
                 key_type='ssh'
             )
-            heat.stacks.create.assert_called_with(
+            cloud.orchestration.create_stack.assert_called_with(
                 stack_name=self.stack_name,
                 template=self.stack_template,
                 environment=self.stack_environment,
@@ -373,10 +334,10 @@ class TestOpenstackProvider(TestCase):
             )
 
     def test_create_stack_generate_keys_exception(self):
-        nova = self.get_nova_client_mock()
+        cloud = self.get_cloud_mock()
 
-        nova.keypairs.create.side_effect = [
-            nova_exc.ClientException("")
+        cloud.compute.create_keypair.side_effect = [
+            OpenStackException("")
         ]
 
         with self.assertRaises(ProviderException):
@@ -389,11 +350,10 @@ class TestOpenstackProvider(TestCase):
 
     def test_create_stack_success(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.create.side_effect = [
-            {"stack": {"id": self.stack_name}}
-        ]
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.create_stack.return_value = Mock(
+            id=self.stack_name)
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["CREATE_IN_PROGRESS"],
             self.stacks["CREATE_IN_PROGRESS"],
             self.stacks["CREATE_COMPLETE"]
@@ -417,19 +377,19 @@ class TestOpenstackProvider(TestCase):
             "reboot_on_resume": None,
         }
         self.assertEqual(stack["outputs"], expected_outputs)
-        heat.stacks.create.assert_called_with(
+        cloud.orchestration.create_stack.assert_called_with(
             stack_name=self.stack_name,
             template=self.stack_template,
             environment=self.stack_environment,
             parameters={"run": self.stack_run}
         )
 
-    @ddt.data(*HEAT_EXCEPTIONS)
-    def test_create_stack_exception_on_create(self, heat_exception):
+    @ddt.data(*OPENSTACK_EXCEPTIONS)
+    def test_create_stack_exception_on_create(self, exception):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.create.side_effect = [
-            heat_exception
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.create_stack.side_effect = [
+            exception
         ]
 
         # Run
@@ -439,16 +399,15 @@ class TestOpenstackProvider(TestCase):
             provider.create_stack(
                 self.stack_name, self.stack_run, key_type="")
 
-    @ddt.data(*HEAT_EXCEPTIONS)
-    def test_create_stack_exception_on_get(self, heat_exception):
+    @ddt.data(*OPENSTACK_EXCEPTIONS)
+    def test_create_stack_exception_on_get(self, exception):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.create.side_effect = [
-            {"stack": {"id": self.stack_name}}
-        ]
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        mock_stack = Mock(id=self.stack_name)
+        cloud.orchestration.create_stack.return_value = mock_stack
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["CREATE_IN_PROGRESS"],
-            heat_exception
+            exception
         ]
 
         # Run
@@ -460,19 +419,19 @@ class TestOpenstackProvider(TestCase):
 
     def test_create_stack_http_500_on_get(self):
         """
-        create_stack() should raise ProviderException when heat_c.stacks.get()
-        returns an HTTP 500 error during the polling loop.
+        create_stack() should raise ProviderException when
+        cloud.orchestration.get_stack() returns an HTTP 500 error
+        during the polling loop.
         """
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.create.side_effect = [
-            {"stack": {"id": self.stack_name}}
-        ]
+        cloud = self.get_cloud_mock()
+        mock_stack = Mock(id=self.stack_name)
+        cloud.orchestration.create_stack.return_value = mock_stack
         # First get() returns IN_PROGRESS, second get() in polling loop
-        # raises HTTP 500
-        heat.stacks.get.side_effect = [
+        # raises OpenStackException
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["CREATE_IN_PROGRESS"],
-            heat_exc.HTTPInternalServerError
+            OpenStackException("HTTP 500")
         ]
 
         # Run
@@ -484,17 +443,17 @@ class TestOpenstackProvider(TestCase):
 
     def test_create_stack_http_500_on_first_get(self):
         """
-        create_stack() should raise ProviderException when heat_c.stacks.get()
-        returns an HTTP 500 error on the first call after stack creation.
+        create_stack() should raise ProviderException when
+        cloud.orchestration.get_stack() returns an HTTP 500 error
+        on the first call after stack creation.
         """
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.create.side_effect = [
-            {"stack": {"id": self.stack_name}}
-        ]
-        # First (and only) get() call raises HTTP 500
-        heat.stacks.get.side_effect = [
-            heat_exc.HTTPInternalServerError
+        cloud = self.get_cloud_mock()
+        mock_stack = Mock(id=self.stack_name)
+        cloud.orchestration.create_stack.return_value = mock_stack
+        # First (and only) get() call raises OpenStackException
+        cloud.orchestration.get_stack.side_effect = [
+            OpenStackException("HTTP 500")
         ]
 
         # Run
@@ -506,13 +465,12 @@ class TestOpenstackProvider(TestCase):
 
     def test_create_stack_not_found_on_get(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.create.side_effect = [
-            {"stack": {"id": self.stack_name}}
-        ]
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        mock_stack = Mock(id=self.stack_name)
+        cloud.orchestration.create_stack.return_value = mock_stack
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["CREATE_IN_PROGRESS"],
-            heat_exc.HTTPNotFound
+            ResourceNotFound
         ]
 
         # Run
@@ -524,11 +482,10 @@ class TestOpenstackProvider(TestCase):
 
     def test_create_stack_failure(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.create.side_effect = [
-            {"stack": {"id": self.stack_name}}
-        ]
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        mock_stack = Mock(id=self.stack_name)
+        cloud.orchestration.create_stack.return_value = mock_stack
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["CREATE_FAILED"]
         ]
 
@@ -541,8 +498,8 @@ class TestOpenstackProvider(TestCase):
 
     def test_resume_stack_with_no_reboots(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["RESUME_IN_PROGRESS"],
             self.stacks["RESUME_IN_PROGRESS"],
             self.stacks["RESUME_COMPLETE"]
@@ -563,7 +520,7 @@ class TestOpenstackProvider(TestCase):
             "reboot_on_resume": None,
         }
         self.assertEqual(stack["outputs"], expected_outputs)
-        heat.actions.resume.assert_called_with(
+        cloud.orchestration.resume_stack.assert_called_with(
             stack_id=self.stack_name
         )
 
@@ -581,11 +538,10 @@ class TestOpenstackProvider(TestCase):
             {"output_key": "reboot_on_resume",
              "output_value": servers}
         ]
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["RESUME_COMPLETE"]
         ]
-        nova = self.get_nova_client_mock()
 
         # Run
         provider = Provider.init(self.provider_name)
@@ -602,16 +558,16 @@ class TestOpenstackProvider(TestCase):
             "reboot_on_resume": servers,
         }
         self.assertEqual(stack["outputs"], expected_outputs)
-        heat.actions.resume.assert_called_with(
+        cloud.orchestration.resume_stack.assert_called_with(
             stack_id=self.stack_name
         )
-        nova.servers.reboot.assert_has_calls([
-            call(servers[0], 'HARD'),
-            call(servers[1], 'HARD')
+        cloud.compute.reboot_server.assert_has_calls([
+            call(servers[0], reboot_type='HARD'),
+            call(servers[1], reboot_type='HARD')
         ])
 
-    @ddt.data(*NOVA_EXCEPTIONS)
-    def test_resume_stack_with_nova_exceptions(self, nova_exception):
+    @ddt.data(*OPENSTACK_EXCEPTIONS)
+    def test_resume_stack_with_nova_exceptions(self, exception):
         # Setup
         mock_stack = self.stacks["RESUME_COMPLETE"]
         servers = ["server1", "server2"]
@@ -625,24 +581,23 @@ class TestOpenstackProvider(TestCase):
             {"output_key": "reboot_on_resume",
              "output_value": servers}
         ]
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["RESUME_COMPLETE"]
         ]
-        nova = self.get_nova_client_mock()
-        nova.servers.reboot.side_effect = [nova_exception("")]
+        cloud.compute.reboot_server.side_effect = [exception("")]
 
         # Run
         with self.assertRaises(ProviderException):
             provider = Provider.init(self.provider_name)
             provider.resume_stack(self.stack_name)
 
-    @ddt.data(*HEAT_EXCEPTIONS)
-    def test_resume_stack_exception_on_resume(self, heat_exception):
+    @ddt.data(*OPENSTACK_EXCEPTIONS)
+    def test_resume_stack_exception_on_resume(self, exception):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.actions.resume.side_effect = [
-            heat_exception
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.resume_stack.side_effect = [
+            exception
         ]
 
         # Run
@@ -650,13 +605,13 @@ class TestOpenstackProvider(TestCase):
             provider = Provider.init(self.provider_name)
             provider.resume_stack(self.stack_name)
 
-    @ddt.data(*HEAT_EXCEPTIONS)
-    def test_resume_stack_exception_on_get(self, heat_exception):
+    @ddt.data(*OPENSTACK_EXCEPTIONS)
+    def test_resume_stack_exception_on_get(self, exception):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["RESUME_IN_PROGRESS"],
-            heat_exception
+            exception
         ]
 
         # Run
@@ -666,10 +621,10 @@ class TestOpenstackProvider(TestCase):
 
     def test_resume_stack_not_found_on_get(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["RESUME_IN_PROGRESS"],
-            heat_exc.HTTPNotFound
+            ResourceNotFound
         ]
 
         # Run
@@ -679,8 +634,8 @@ class TestOpenstackProvider(TestCase):
 
     def test_resume_stack_failure(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["RESUME_FAILED"]
         ]
 
@@ -691,8 +646,8 @@ class TestOpenstackProvider(TestCase):
 
     def test_suspend_stack_wait(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["SUSPEND_IN_PROGRESS"],
             self.stacks["SUSPEND_IN_PROGRESS"],
             self.stacks["SUSPEND_COMPLETE"],
@@ -706,14 +661,16 @@ class TestOpenstackProvider(TestCase):
         self.assertIsInstance(provider_stack, dict)
         self.assertEqual("SUSPEND_COMPLETE", provider_stack["status"])
         self.assertRaises(KeyError, lambda: provider_stack["outputs"])
-        heat.actions.suspend.assert_called_with(stack_id=self.stack_name)
+        cloud.orchestration.suspend_stack.assert_called_with(
+            stack_id=self.stack_name
+        )
 
     def test_suspend_stack_disappeared(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["SUSPEND_IN_PROGRESS"],
-            heat_exc.HTTPNotFound,
+            ResourceNotFound,
         ]
 
         # Run
@@ -724,11 +681,13 @@ class TestOpenstackProvider(TestCase):
         self.assertIsInstance(provider_stack, dict)
         self.assertEqual("DELETE_COMPLETE", provider_stack["status"])
         self.assertRaises(KeyError, lambda: provider_stack["outputs"])
-        heat.actions.suspend.assert_called_with(stack_id=self.stack_name)
+        cloud.orchestration.suspend_stack.assert_called_with(
+            stack_id=self.stack_name
+        )
 
     def test_suspend_stack_no_wait(self):
         # Setup
-        heat = self.get_heat_client_mock()
+        cloud = self.get_cloud_mock()
 
         # Run
         provider = Provider.init(self.provider_name)
@@ -738,14 +697,16 @@ class TestOpenstackProvider(TestCase):
         self.assertIsInstance(provider_stack, dict)
         self.assertEqual("SUSPEND_IN_PROGRESS", provider_stack["status"])
         self.assertRaises(KeyError, lambda: provider_stack["outputs"])
-        heat.actions.suspend.assert_called_with(stack_id=self.stack_name)
+        cloud.orchestration.suspend_stack.assert_called_with(
+            stack_id=self.stack_name
+        )
 
-    @ddt.data(*HEAT_EXCEPTIONS)
-    def test_suspend_stack_heat_failure(self, heat_exception):
+    @ddt.data(*OPENSTACK_EXCEPTIONS)
+    def test_suspend_stack_heat_failure(self, exception):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.actions.suspend.side_effect = [
-            heat_exception
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.suspend_stack.side_effect = [
+            exception
         ]
 
         # Run
@@ -753,13 +714,13 @@ class TestOpenstackProvider(TestCase):
             provider = Provider.init(self.provider_name)
             provider.suspend_stack(self.stack_name)
 
-    @ddt.data(*HEAT_EXCEPTIONS)
-    def test_suspend_stack_exception_on_get(self, heat_exception):
+    @ddt.data(*OPENSTACK_EXCEPTIONS)
+    def test_suspend_stack_exception_on_get(self, exception):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["SUSPEND_IN_PROGRESS"],
-            heat_exception
+            exception
         ]
 
         # Run
@@ -769,8 +730,8 @@ class TestOpenstackProvider(TestCase):
 
     def test_suspend_stack_failure(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["SUSPEND_FAILED"]
         ]
 
@@ -781,11 +742,11 @@ class TestOpenstackProvider(TestCase):
 
     def test_delete_stack_wait(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["DELETE_IN_PROGRESS"],
             self.stacks["DELETE_IN_PROGRESS"],
-            heat_exc.HTTPNotFound
+            ResourceNotFound
         ]
 
         # Run
@@ -796,11 +757,13 @@ class TestOpenstackProvider(TestCase):
         self.assertIsInstance(provider_stack, dict)
         self.assertEqual("DELETE_COMPLETE", provider_stack["status"])
         self.assertRaises(KeyError, lambda: provider_stack["outputs"])
-        heat.stacks.delete.assert_called_with(stack_id=self.stack_name)
+        cloud.orchestration.delete_stack.assert_called_with(
+            stack_id=self.stack_name
+        )
 
     def test_delete_stack_no_wait(self):
         # Setup
-        heat = self.get_heat_client_mock()
+        cloud = self.get_cloud_mock()
 
         # Run
         provider = Provider.init(self.provider_name)
@@ -810,14 +773,16 @@ class TestOpenstackProvider(TestCase):
         self.assertIsInstance(provider_stack, dict)
         self.assertEqual("DELETE_IN_PROGRESS", provider_stack["status"])
         self.assertRaises(KeyError, lambda: provider_stack["outputs"])
-        heat.stacks.delete.assert_called_with(stack_id=self.stack_name)
+        cloud.orchestration.delete_stack.assert_called_with(
+            stack_id=self.stack_name
+        )
 
-    @ddt.data(*HEAT_EXCEPTIONS)
-    def test_delete_stack_exception_on_delete(self, heat_exception):
+    @ddt.data(*OPENSTACK_EXCEPTIONS)
+    def test_delete_stack_exception_on_delete(self, exception):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.delete.side_effect = [
-            heat_exception
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.delete_stack.side_effect = [
+            exception
         ]
 
         # Run
@@ -825,13 +790,13 @@ class TestOpenstackProvider(TestCase):
             provider = Provider.init(self.provider_name)
             provider.delete_stack(self.stack_name)
 
-    @ddt.data(*HEAT_EXCEPTIONS)
-    def test_delete_stack_exception_on_get(self, heat_exception):
+    @ddt.data(*OPENSTACK_EXCEPTIONS)
+    def test_delete_stack_exception_on_get(self, exception):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["DELETE_IN_PROGRESS"],
-            heat_exception
+            exception
         ]
 
         # Run
@@ -841,8 +806,8 @@ class TestOpenstackProvider(TestCase):
 
     def test_delete_stack_failure(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        heat.stacks.get.side_effect = [
+        cloud = self.get_cloud_mock()
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["DELETE_FAILED"]
         ]
 
@@ -854,11 +819,10 @@ class TestOpenstackProvider(TestCase):
     @ddt.data(True, False)
     def test_delete_stack_not_found(self, wait):
         # Setup
-        heat = self.get_heat_client_mock()
-        nova = self.get_nova_client_mock()
+        cloud = self.get_cloud_mock()
 
-        heat.stacks.delete.side_effect = [
-            heat_exc.HTTPException
+        cloud.orchestration.delete_stack.side_effect = [
+            OpenStackException("HTTP Exception")
         ]
 
         # Run
@@ -866,19 +830,33 @@ class TestOpenstackProvider(TestCase):
             provider = Provider.init(self.provider_name)
             provider.delete_stack(self.stack_name, wait)
 
-        nova.keypairs.delete.assert_called_with(self.stack_name)
+        cloud.compute.delete_keypair.assert_called_with(
+            name=self.stack_name
+        )
+
+    @ddt.data(*OPENSTACK_EXCEPTIONS)
+    def test_delete_stack_exception_on_keypair_delete(self, exception):
+        # Setup
+        cloud = self.get_cloud_mock()
+        cloud.compute.delete_keypair.side_effect = [
+            exception
+        ]
+
+        # Run
+        with self.assertRaises(ProviderException):
+            provider = Provider.init(self.provider_name)
+            provider.delete_stack(self.stack_name)
 
     def test_delete_stack_key_not_found(self):
         # Setup
-        heat = self.get_heat_client_mock()
-        nova = self.get_nova_client_mock()
-        nova.keypairs.delete.side_effect = [
-            nova_exc.NotFound("")
+        cloud = self.get_cloud_mock()
+        cloud.compute.delete_keypair.side_effect = [
+            ResourceNotFound
         ]
-        heat.stacks.get.side_effect = [
+        cloud.orchestration.get_stack.side_effect = [
             self.stacks["DELETE_IN_PROGRESS"],
             self.stacks["DELETE_IN_PROGRESS"],
-            heat_exc.HTTPNotFound
+            ResourceNotFound
         ]
 
         # Run
@@ -889,8 +867,12 @@ class TestOpenstackProvider(TestCase):
         self.assertIsInstance(provider_stack, dict)
         self.assertEqual("DELETE_COMPLETE", provider_stack["status"])
         self.assertRaises(KeyError, lambda: provider_stack["outputs"])
-        heat.stacks.delete.assert_called_with(stack_id=self.stack_name)
-        nova.keypairs.delete.assert_called_with(self.stack_name)
+        cloud.orchestration.delete_stack.assert_called_with(
+            stack_id=self.stack_name
+        )
+        cloud.compute.delete_keypair.assert_called_with(
+            name=self.stack_name
+        )
 
 
 class TestProviderBaseClass(TestCase):
