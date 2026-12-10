@@ -33,5 +33,5 @@ See also the "How to run tests" section in [HACKING.md](HACKING.md).
 
 ## Changelog
 
-- Proposed changes to the [Changelog.md](Changelog.md) file must be under the `Unreleased` heading.
+- Proposed changes to the [CHANGELOG.md](CHANGELOG.md) file must be under the `Unreleased` heading.
 - Do not retroactively change information about previously released versions.

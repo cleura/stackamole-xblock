@@ -38,11 +38,10 @@ In addition, we use [GitHub Actions](https://docs.github.com/en/actions) to run 
 
 This repository uses [bump2version](https://pypi.org/project/bump2version/) (the maintained fork of [bumpversion](https://github.com/peritus/bumpversion)) for managing new releases.
 
-Before cutting a new release, open `Changelog.md` and add a new section like this:
+Before cutting a new release, open `CHANGELOG.md` and add a new section like this:
 
 ```markdown
-Unreleased
-----------
+## Unreleased
 
 * [Bug fix] Description of bug fix
 * [Enhancement] Description of enhancement
