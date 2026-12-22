@@ -7,7 +7,9 @@
   </div>
   <div class="buttons bar">
     <select class="port"></select>
+    {% if allow_reset %}
     <input type="button" value="Reset" class="reset" />
+    {% endif %}
     <input type="button" value="Check progress" class="check" />
     {% if enable_fullscreen %}
     <input type="button" value="Open in new window" class="launch"/>

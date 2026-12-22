@@ -409,6 +409,10 @@ The following are optional:
 * `hidden`: An option to hide the lab itself in the browser while spinning up the lab environment in the background.
   Default is `False`.
 
+* `allow_reset`: An option to enable or disable the reset button for learners.
+  If set to `False`, the reset button is hidden.
+  Default is `True`.
+
 * `enable_fullscreen`: An option to allow learners to launch a lab in fullsceen mode, in a separate browser window.
   If used, overrides the globally defined setting.
   Options are "true", "false" and "inherit".

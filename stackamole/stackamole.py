@@ -139,6 +139,12 @@ class StackamoleXBlock(XBlock,
         scope=Scope.settings,
         help="Hide the terminal window while running the background tasks. "
     )
+    allow_reset = Boolean(
+        default=True,
+        scope=Scope.settings,
+        help="Allow learners to reset their lab environment. "
+             "Set to False to hide the reset button."
+    )
     progress_check_label = String(
         default='Check Progress',
         scope=Scope.settings,
@@ -255,6 +261,7 @@ class StackamoleXBlock(XBlock,
         'tests',
         'read_only',
         'hidden',
+        'allow_reset',
         'enable_fullscreen')
 
     has_author_view = True
@@ -523,6 +530,7 @@ class StackamoleXBlock(XBlock,
         node.set('delete_age', str(self.delete_age or ''))
         node.set('read_only', str(self.read_only))
         node.set('hidden', str(self.hidden))
+        node.set('allow_reset', str(self.allow_reset))
         node.set('enable_fullscreen', self.enable_fullscreen)
 
     @property
@@ -730,7 +738,8 @@ class StackamoleXBlock(XBlock,
 
         frag.add_content(loader.render_django_template(
             "static/html/main.html",
-            {"enable_fullscreen": enable_fullscreen},
+            {"enable_fullscreen": enable_fullscreen,
+             "allow_reset": self.allow_reset},
             i18n_service=i18n_service
         ))
 

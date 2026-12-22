@@ -1,5 +1,6 @@
 .buttons.bar {
     display: flex;
+    justify-content: flex-end;
 }
 
 .buttons .check {

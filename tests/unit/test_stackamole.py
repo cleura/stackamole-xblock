@@ -195,6 +195,31 @@ class TestStackamoleXBlockParsing(XmlTest, TestCase):
         self.assertEqual(block.tests[0], "Multi-line\ntest 1\n")
         self.assertEqual(block.tests[1], "Multi-line\ntest 2\n")
 
+    def test_parsing_allow_reset(self):
+        block = self.parse_xml_to_block(textwrap.dedent("""\
+    <?xml version='1.0' encoding='utf-8'?>
+    <stackamole
+      stack_template_path='hot_lab.yaml'
+      stack_user_name='training'
+      allow_reset='false'>
+    </stackamole>
+        """).encode('utf-8'))
+
+        self.assertIsInstance(block, StackamoleXBlock)
+        self.assertEqual(block.allow_reset, False)
+
+    def test_parsing_allow_reset_default(self):
+        block = self.parse_xml_to_block(textwrap.dedent("""\
+    <?xml version='1.0' encoding='utf-8'?>
+    <stackamole
+      stack_template_path='hot_lab.yaml'
+      stack_user_name='training'>
+    </stackamole>
+        """).encode('utf-8'))
+
+        # the reset button is enabled by default
+        self.assertEqual(block.allow_reset, True)
+
     def test_student_view(self):
         block = self.parse_xml_to_block(textwrap.dedent("""\
     <?xml version='1.0' encoding='utf-8'?>
@@ -219,6 +244,41 @@ class TestStackamoleXBlockParsing(XmlTest, TestCase):
 
             frag = block.student_view({})
             self.assertNotEqual(frag.content, "")
+
+    def test_student_view_allow_reset(self):
+        block = self.parse_xml_to_block(textwrap.dedent("""\
+    <?xml version='1.0' encoding='utf-8'?>
+    <stackamole xmlns:option="http://code.edx.org/xblock/option"
+      stack_template_path='hot_lab.yaml'
+      stack_user_name='training'>
+    </stackamole>
+            """).encode('utf-8'))
+
+        course_id = Mock(course='course', run='run')
+        student_id = 'student'
+        mock_get_block_ids = Mock(return_value=(course_id, student_id))
+        stack = Mock(port='port')
+        mock_create_stack = Mock(return_value=stack)
+
+        with patch.multiple(
+                block,
+                get_block_ids=mock_get_block_ids,
+                create_stack=mock_create_stack):
+
+            # by default, the reset button is displayed
+            frag = block.student_view({})
+            self.assertIn('value="Reset" class="reset"', frag.content)
+
+        # disable the reset button
+        block.allow_reset = False
+        with patch.multiple(
+                block,
+                get_block_ids=mock_get_block_ids,
+                create_stack=mock_create_stack):
+
+            # assert that the reset button is not displayed
+            frag = block.student_view({})
+            self.assertNotIn('value="Reset" class="reset"', frag.content)
 
     def test_author_view(self):
         block = self.parse_xml_to_block(textwrap.dedent("""\
@@ -347,6 +407,10 @@ class TestStackamoleXBlock(TestCase):
             else:
                 return json.loads(response.body)
         return response
+
+    def test_allow_reset_default(self):
+        # the reset button is enabled by default
+        self.assertEqual(self.block.allow_reset, True)
 
     def test_get_launch_timeout(self):
         self.init_block()
@@ -1014,6 +1078,8 @@ class TestStackamoleXBlock(TestCase):
         self.assertNotEqual(node.items(), [])
         self.assertEqual(node.tag, 'stackamole')
         self.assertEqual(node.get('filename'), 'fake_lab')
+        # the reset button is enabled by default
+        self.assertEqual(node.get('allow_reset'), 'True')
 
         # assert that the exported file exists
         self.assertTrue(export_fs.exists('stackamole/fake_lab.xml'))
@@ -1035,6 +1101,72 @@ class TestStackamoleXBlock(TestCase):
 
         # clean up
         export_fs.remove('stackamole/fake_lab.xml')
+        export_fs.removedir('stackamole')
+
+    def test_xblock_export_allow_reset(self):
+        # setup
+        self.init_block()
+        self.block.url_name = 'fake_lab'
+        self.block.category = 'stackamole'
+        export_fs = OSFS('fake/course')
+        self.block.runtime.export_fs = export_fs
+
+        # create an empty node
+        node = etree.Element('unknown')
+
+        # run the export
+        self.block.add_xml_to_node(node)
+
+        # assert that the exported node includes allow_reset, True by default
+        self.assertEqual(node.get('allow_reset'), 'True')
+
+        # disable the reset button and export again
+        self.block.allow_reset = False
+        node = etree.Element('unknown')
+        self.block.add_xml_to_node(node)
+
+        # assert that the exported node includes allow_reset set to False
+        self.assertEqual(node.get('allow_reset'), 'False')
+
+        # clean up
+        export_fs.remove('stackamole/fake_lab.xml')
+        export_fs.removedir('stackamole')
+
+    def test_xblock_export_import_roundtrip_allow_reset(self):
+        # setup
+        self.init_block()
+        self.block.url_name = ':block-fake+type@stackamole+block@lab1'
+        self.block.category = 'stackamole'
+        export_fs = OSFS('fake/course')
+        self.block.runtime.export_fs = export_fs
+        self.block.allow_reset = False
+
+        # create an empty node and run the export
+        node = etree.Element('unknown')
+        self.block.add_xml_to_node(node)
+
+        # run the import on the exported node
+        block_type = 'stackamole'
+        self.block.runtime.resources_fs = export_fs
+        def_id = self.block.runtime.id_generator.create_definition(block_type)
+        usage_id = self.block.runtime.id_generator.create_usage(def_id)
+        scope_ids = ScopeIds('user', block_type, def_id, usage_id)
+
+        fake_location = Mock()
+        fake_location.block_id = ':block-fake+type@stackamole+block@lab1'
+        self.block.runtime.id_generator = Mock()
+        self.block.runtime.id_generator.create_definition = Mock(
+            return_value=fake_location)
+
+        block = self.block.parse_xml(
+            node, self.block.runtime, scope_ids)
+
+        # assert that the allow_reset value survives the roundtrip
+        self.assertEqual(block.allow_reset, False)
+
+        # clean up
+        export_fs.remove(
+            'stackamole/block-fake+type@stackamole+block@lab1.xml')
         export_fs.removedir('stackamole')
 
     def test_export_to_separate_file_no_provider_name(self):
@@ -1194,6 +1326,7 @@ class TestStackamoleXBlock(TestCase):
         node = etree.Element(block_type)
         node.set('read_only', 'true')
         node.set('display_name', 'Fake Lab')
+        node.set('allow_reset', 'false')
         node.append(etree.Comment(text="Fake Comment 123"))
 
         self.block.runtime.resources_fs = Mock()
@@ -1218,6 +1351,7 @@ class TestStackamoleXBlock(TestCase):
         # assert that node attributes are still imported as xblock fields.
         self.assertEqual(block.read_only, True)
         self.assertEqual(block.display_name, 'Fake Lab')
+        self.assertEqual(block.allow_reset, False)
 
         # assert that default values are present
         self.assertEqual(block.progress_check_label, 'Check Progress')
