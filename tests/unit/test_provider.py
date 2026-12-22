@@ -81,7 +81,6 @@ class TestOpenstackProvider(TestCase):
         self.mock_provider_config = {
             "type": "openstack",
             "os_auth_url": "bogus_auth_url",
-            "os_auth_token": "",
             "os_username": "bogus_username",
             "os_password": "bogus_password",
             "os_user_id": "",

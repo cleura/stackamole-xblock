@@ -88,7 +88,6 @@ Running this XBlock with Tutor (for Open edX Maple and later) requires two steps
        default:
          type: openstack
          os_auth_url: ""
-         os_auth_token: ""
          os_username: ""
          os_password: ""
          os_user_id: ""
@@ -102,7 +101,6 @@ Running this XBlock with Tutor (for Open edX Maple and later) requires two steps
        provider2:
          type: "openstack"
          os_auth_url: ""
-         os_auth_token: ""
          os_username: ""
          os_password: ""
          os_user_id: ""
@@ -255,8 +253,6 @@ This is a brief explanation of each:
   The following apply to OpenStack only:
 
   * `os_auth_url`: OpenStack auth URL.
-
-  * `os_auth_token`: OpenStack auth token.
 
   * `os_username`: OpenStack user name.
 

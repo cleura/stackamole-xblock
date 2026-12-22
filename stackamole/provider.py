@@ -180,7 +180,6 @@ class OpenstackProvider(Provider):
     """
     default_credentials = {
         "os_auth_url": "",
-        "os_auth_token": "",
         "os_username": "",
         "os_password": "",
         "os_user_id": "",
