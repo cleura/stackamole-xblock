@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* [Bug fix] Fix the `hidden` feature.
+  Make sure that keepalives are being sent even if the `terminal` is hidden.
+  When `hidden=True`, hide the `terminal` but continue to display the modal windows and maintain the possibility to enable/disable each button based on its own logic.
 * [Enhancement] Add `allow_reset` XBlock attribute to enable or disable the reset button for learners.
   The attribute defaults to `True` and is included in course exports and imports.
 

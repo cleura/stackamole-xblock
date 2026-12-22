@@ -74,6 +74,7 @@ jQuery.cachedScript = function(url, options) {
         current.close();
         var that = current.$elm;
         current = null;
+        that.trigger('dialogclosed');
         return that;
     };
 
@@ -89,6 +90,7 @@ jQuery.cachedScript = function(url, options) {
     $.fn.dialog = function(element, options){
         if (this.length === 1) {
             current = new $.dialog(this, element, options);
+            this.trigger('dialogopened');
         }
         return this;
     };

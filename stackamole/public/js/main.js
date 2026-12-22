@@ -25,8 +25,7 @@ function StackamoleXBlock(runtime, element, configuration) {
     var init = function() {
 
         if (configuration.hidden) {
-            $('.xblock-student_view-stackamole').hide();
-            get_user_stack_status(true);
+            $('#container').hide();
         } else {
             /* Construct the layout for instructions and terminal */
             construct_layout();
@@ -85,19 +84,39 @@ function StackamoleXBlock(runtime, element, configuration) {
 
         /* Initialize Guacamole Client */
         terminal_client = StackamoleGuacamoleClient(configuration)
-        terminal_element = terminal_client.getDisplay().getElement();
+        
+        if (!configuration.hidden) {
+            /* Show the terminal.  */
+            terminal_element = terminal_client.getDisplay().getElement();
 
-        /* Show the terminal.  */
-        $("#terminal").append(terminal_element);
+            $("#terminal").append(terminal_element);
 
-        // Observe the lab size in the browser and adjust when necessary
-        var lab = $('#terminal')[0];
-        const resizeObserver = new ResizeObserver(entries => {
-            for (const entry of entries) {
-                terminal_client.sendSize(entry.contentRect.width, entry.contentRect.height);
+            // Observe the lab size in the browser and adjust when necessary
+            var lab = $('#terminal')[0];
+            const resizeObserver = new ResizeObserver(entries => {
+                for (const entry of entries) {
+                    terminal_client.sendSize(entry.contentRect.width, entry.contentRect.height);
+                }
+            });
+            resizeObserver.observe(lab);
+
+            /* Handle paste events. */
+            $(document).on('paste', function(e) {
+                var text = e.originalEvent.clipboardData.getData('text/plain');
+                terminal_client.paste(text);
+            });
+
+            // handle copy events from within the terminal.
+            terminal_client.onclipboard = function(text) {
+                try {
+                    navigator.clipboard.writeText(text);
+                } catch (error) {
+                    // Write failed.
+                    console.warn("Failed to write to clipboard");
+                    console.error(error);
+                }
             }
-        });
-        resizeObserver.observe(lab);
+        }
 
         /* Disconnect on tab close. */
         window.onunload = function() {
@@ -160,23 +179,6 @@ function StackamoleXBlock(runtime, element, configuration) {
             });
             dialog.dialog(dialog_container);
         };
-
-        /* Handle paste events. */
-        $(document).on('paste', function(e) {
-            var text = e.originalEvent.clipboardData.getData('text/plain');
-            terminal_client.paste(text);
-        });
-
-        // handle copy events from within the terminal.
-        terminal_client.onclipboard = function(text) {
-            try {
-                navigator.clipboard.writeText(text);
-            } catch (error) {
-                // Write failed.
-                console.warn("Failed to write to clipboard");
-                console.error(error);
-            }
-        }
 
         get_user_stack_status(true);
     };
@@ -268,7 +270,7 @@ function StackamoleXBlock(runtime, element, configuration) {
                 changed = true;
                 stack = data;
             }
-            if (changed && !configuration.hidden) {
+            if (changed) {
                 update_user_stack_status(stack);
             } else if (stack.status == 'LAUNCH_PENDING') {
                 if (status_timer) clearTimeout(status_timer);
@@ -487,6 +489,16 @@ function StackamoleXBlock(runtime, element, configuration) {
         lab_new_window = window.open(
             runtime.handlerUrl(element, 'launch_new_window'));
     }
+
+    $(document).on('dialogopened dialogclosed', function (e) {
+        if (configuration.hidden) {
+            if (e.type === 'dialogopened') {
+                $('#container').show();
+            } else {
+                $('#container').hide();
+            }
+        }
+    });
 
     init();
 }
