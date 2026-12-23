@@ -29,9 +29,9 @@
 | stackamole/models.py                                                                   |       62 |        0 |    100.00% |           |
 | stackamole/openstack.py                                                                |       42 |        0 |    100.00% |           |
 | stackamole/provider.py                                                                 |      251 |        0 |    100.00% |           |
-| stackamole/stackamole.py                                                               |      517 |       14 |     97.29% |542, 606-610, 817, 825, 970, 1024-1034, 1140 |
+| stackamole/stackamole.py                                                               |      519 |       14 |     97.30% |550, 614-618, 826, 834, 979, 1033-1043, 1149 |
 | stackamole/tasks.py                                                                    |      464 |        4 |     99.14% |287, 503, 587, 590 |
-| **TOTAL**                                                                              | **1731** |   **33** | **98.09%** |           |
+| **TOTAL**                                                                              | **1733** |   **33** | **98.10%** |           |
 
 
 ## Setup coverage badge
