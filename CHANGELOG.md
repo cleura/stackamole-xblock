@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## Version 9.7.0 (2026-12-23)
 
 * [Bug fix] Fix the `hidden` feature.
   Make sure that keepalives are being sent even if the `terminal` is hidden.
